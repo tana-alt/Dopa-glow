@@ -13,7 +13,8 @@ CLAUDE_SETTINGS="$HOME/.claude/settings.json"
 rm -f "$PREFIX/bin/dopa-glow"
 rm -rf "$PREFIX/share/dopa-glow"
 rm -rf "${XDG_CACHE_HOME:-$HOME/.cache}/dopa-glow"
-echo "removed: $PREFIX/bin/dopa-glow, $PREFIX/share/dopa-glow"
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/dopa-glow"
+echo "removed: $PREFIX/bin/dopa-glow, $PREFIX/share/dopa-glow, ${XDG_CONFIG_HOME:-$HOME/.config}/dopa-glow"
 
 if [[ -f "$ZSHRC" ]] && grep -qF '# >>> dopa-glow >>>' "$ZSHRC"; then
   cp "$ZSHRC" "$ZSHRC.bak-dopa-glow"

@@ -17,6 +17,7 @@ BIN_DIR="$PREFIX/bin"
 SHARE_DIR="$PREFIX/share/dopa-glow"
 ZSHRC="${ZDOTDIR:-$HOME}/.zshrc"
 CLAUDE_SETTINGS="$HOME/.claude/settings.json"
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/dopa-glow/config"
 MARK_BEGIN="# >>> dopa-glow >>>"
 MARK_END="# <<< dopa-glow <<<"
 
@@ -56,6 +57,37 @@ install -m 0644 "$src_dir/shell/dopa-glow.zsh" "$SHARE_DIR/dopa-glow.zsh"
 echo "installed: $BIN_DIR/dopa-glow"
 echo "installed: $SHARE_DIR/dopa-glow.zsh"
 
+# 設定ファイルのひな形（すでにあれば触らない）
+if [[ -e "$CONFIG_FILE" ]]; then
+  echo "skip: $CONFIG_FILE はすでにあります"
+else
+  mkdir -p "$(dirname "$CONFIG_FILE")"
+  cat > "$CONFIG_FILE" <<'EOF'
+# dopa-glow の設定ファイル
+# 書き方: KEY=value（# 以降はコメント）。zsh からも Claude Code からも読まれます。
+# 同じ名前の環境変数があると、そちらが優先されます。
+# 変更は次に光ったときから反映されます（光り続けている最中なら、一度失敗するか `dopa-glow off` の後）。
+
+# 虹色にするもの: bg（背景）/ fg（文字）/ both（両方）
+DOPA_GLOW_TARGET=bg
+
+# 0 で演出をすべて止める
+#DOPA_GLOW_SUCCESS=1
+# 0 で波紋だけ止める
+#DOPA_GLOW_RIPPLE=1
+# この連続成功数から光り続ける。0 で光り続けない
+#DOPA_GLOW_ALWAYS_AT=5
+# 光り続けるときの明るさの上限 (0-1)
+#DOPA_GLOW_MAX_LEVEL=0.38
+# 成功した瞬間の光の強さ (0-1)
+#DOPA_GLOW_FLASH=0.75
+# 色を書き換える回数/秒（フラッシュ中 / 光り続けている間）
+#DOPA_GLOW_FPS=20
+#DOPA_GLOW_IDLE_FPS=8
+EOF
+  echo "created: $CONFIG_FILE"
+fi
+
 if (( want_zshrc )); then
   touch "$ZSHRC"
   if grep -qF "$MARK_BEGIN" "$ZSHRC"; then
@@ -90,3 +122,4 @@ fi
 echo
 echo "完了。新しいターミナルを開くか 'source $ZSHRC' で有効になります。"
 echo "試す: true を何回か打つ / 止める: false"
+echo "設定: $CONFIG_FILE"

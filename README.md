@@ -54,7 +54,14 @@ cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 
 ## 設定
 
-環境変数で調整できます。`~/.zshrc` に書いてください。
+設定ファイル `~/.config/dopa-glow/config` に書きます（インストール時にひな形ができます）。zsh でも Claude Code のコマンドでも同じ設定が効きます。
+
+```sh
+# ~/.config/dopa-glow/config
+DOPA_GLOW_TARGET=fg
+```
+
+同じ名前の環境変数を指定すると、そちらが優先されます。
 
 | 変数 | 既定値 | 意味 |
 |---|---|---|
@@ -70,6 +77,7 @@ cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 ```sh
 dopa-glow status   # 連続数と状態を表示
 dopa-glow off      # 今の光を止める
+dopa-glow config   # 設定ファイルの場所と、いま効いている設定を表示
 ```
 
 ## 対応環境と制約

@@ -1,6 +1,6 @@
 # dopa-glow: zsh integration
 # コマンドが成功すると背景が虹色に光り、打ったコマンドのあたりから虹の波紋が広がる。
-#   無効化: DOPA_GLOW_SUCCESS=0   波紋だけ無効: DOPA_GLOW_RIPPLE=0
+# 設定は ~/.config/dopa-glow/config に書く（環境変数でも上書きできる）。
 
 [[ -o interactive ]] || return 0
 autoload -Uz add-zsh-hook
@@ -8,6 +8,25 @@ autoload -Uz add-zsh-hook
 # 本体の場所: $DOPA_GLOW_BIN > PATH > ~/.local/bin
 typeset -g _rg_bin=${DOPA_GLOW_BIN:-${commands[dopa-glow]:-$HOME/.local/bin/dopa-glow}}
 typeset -g _rg_ran=0 _rg_cmdlen=0 _rg_bg_saved=0
+typeset -g _rg_config=${DOPA_GLOW_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/dopa-glow/config}
+
+# 設定値を REPLY に入れる: _rg_conf <KEY> <既定値>
+# 環境変数 > 設定ファイル > 既定値。読み方は本体の load_config と同じ（source しない）。
+_rg_conf() {
+  setopt local_options extended_glob
+  local key=$1 line k v
+  if (( ${+parameters[$key]} )); then REPLY=${(P)key}; return; fi
+  REPLY=$2
+  [[ -r $_rg_config ]] || return
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%%\#*}
+    [[ $line == *=* ]] || continue
+    k=${${line%%=*}//[[:space:]]/}; k=${k#export}
+    [[ $k == $key ]] || continue
+    v=${${line#*=}##[[:space:]]#}; v=${v%%[[:space:]]#}
+    REPLY=${${v#[\"\']}%[\"\']}
+  done < $_rg_config
+}
 
 # 端末に問い合わせて、終端文字 $2 まで（または ESC \ まで）の応答を REPLY に入れる
 _rg_query() {
@@ -60,12 +79,13 @@ _rg_precmd() {
   local st=$?
   (( _rg_ran )) || return 0    # Enter だけのときは何もしない
   _rg_ran=0
-  [[ ${DOPA_GLOW_SUCCESS:-1} == 0 ]] && return 0
+  _rg_conf DOPA_GLOW_SUCCESS 1; [[ $REPLY == 0 ]] && return 0
 
   if (( st == 0 )); then
     (( _rg_bg_saved )) || _rg_save_bg
     $_rg_bin ok $TTY
-    [[ ${DOPA_GLOW_RIPPLE:-1} != 0 && -t 0 ]] && _rg_ripple
+    _rg_conf DOPA_GLOW_RIPPLE 1
+    [[ $REPLY != 0 && -t 0 ]] && _rg_ripple
   elif (( st != 130 )); then  # Ctrl-C は失敗扱いしない
     $_rg_bin fail $TTY
   fi

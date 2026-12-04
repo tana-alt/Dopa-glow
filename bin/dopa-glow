@@ -6,6 +6,7 @@
 #   dopa-glow fail   [TTY]   連続成功数を 0 にして光を止める
 #   dopa-glow off    [TTY]   光を止める（連続成功数は残す）
 #   dopa-glow status [TTY]   状態を表示
+#   dopa-glow config         設定ファイルの場所と、いま効いている設定を表示
 #   dopa-glow ripple  TTY ROW COL ROWS COLS   虹の波紋（zsh フックから呼ぶ）
 #   dopa-glow save-bg TTY COLOR               元の背景色を記録（zsh フックから呼ぶ）
 #   dopa-glow save-fg TTY COLOR               元の文字色を記録（zsh フックから呼ぶ）
@@ -21,7 +22,31 @@
 setopt extended_glob
 zmodload zsh/datetime zsh/mathfunc zsh/system 2>/dev/null
 
-# ---- 設定（環境変数で上書きできる） ----
+# ---- 設定 ----
+# 優先順位: 環境変数 > 設定ファイル (~/.config/dopa-glow/config) > 既定値
+# 設定ファイルは zsh からも Claude Code のフックからも読まれる。
+CONFIG_FILE=${DOPA_GLOW_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/dopa-glow/config}
+
+# 設定ファイルを 1 行ずつ読む（source しないので、中身がコードとして実行されることはない）。
+# 書き方は KEY=value。= の前後の空白、"" / '' の引用符、行頭の export、# 以降のコメントは許す。
+load_config() {
+  [[ -r $CONFIG_FILE ]] || return 0
+  local line key val
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%%\#*}
+    [[ $line == *=* ]] || continue
+    key=${${line%%=*}//[[:space:]]/}
+    key=${key#export}
+    val=${${line#*=}##[[:space:]]#}
+    val=${val%%[[:space:]]#}
+    val=${${val#[\"\']}%[\"\']}
+    [[ $key == DOPA_GLOW_[A-Z_]## ]] || continue
+    (( ${+parameters[$key]} )) && continue   # 環境変数で指定済みならそちらを使う
+    typeset -g "$key=$val"
+  done < $CONFIG_FILE
+}
+load_config
+
 : ${DOPA_GLOW_SUCCESS:=1}       # 0 で何もしない
 : ${DOPA_GLOW_ALWAYS_AT:=5}     # この連続成功数から光り続ける。0 で光り続けない
 : ${DOPA_GLOW_MAX_LEVEL:=0.38}  # 光り続けるときの明るさの上限 (0-1)
@@ -29,6 +54,7 @@ zmodload zsh/datetime zsh/mathfunc zsh/system 2>/dev/null
 : ${DOPA_GLOW_TARGET:=bg}       # 虹色にするもの: bg（背景）| fg（文字）| both（両方）
 : ${DOPA_GLOW_FPS:=20}          # フラッシュ中に色を書き換える回数/秒
 : ${DOPA_GLOW_IDLE_FPS:=8}      # 光り続けている間に色を書き換える回数/秒
+: ${DOPA_GLOW_RIPPLE:=1}        # 0 で波紋を出さない
 FLASH_SEC=0.6                 # フラッシュが消えるまでの秒数
 
 [[ $DOPA_GLOW_SUCCESS == 0 ]] && exit 0
@@ -271,6 +297,14 @@ ripple() {
 # ---- コマンド ----
 
 cmd=${1:-status}
+
+if [[ $cmd == config ]]; then
+  print "config file: $CONFIG_FILE $([[ -r $CONFIG_FILE ]] && print '(found)' || print '(not found)')"
+  local_keys=(SUCCESS TARGET RIPPLE ALWAYS_AT MAX_LEVEL FLASH FPS IDLE_FPS)
+  for k in $local_keys; do print "DOPA_GLOW_$k=${(P)${:-DOPA_GLOW_$k}}"; done
+  exit 0
+fi
+
 tty=${2:-}
 [[ -n $tty ]] || tty=$(find_tty)
 if [[ -z $tty || ! -w $tty ]]; then
@@ -301,6 +335,7 @@ case $cmd in
     daemon_pid && kill -TERM $REPLY 2>/dev/null
     ;;
   ripple)
+    [[ $DOPA_GLOW_RIPPLE == 0 ]] && exit 0
     ripple ${3:-1} ${4:-1} ${5:-24} ${6:-80}
     ;;
   save-bg|save-fg)
@@ -312,7 +347,7 @@ case $cmd in
     print "streak=$REPLY tty=$tty daemon=$(daemon_pid && print running || print stopped)"
     ;;
   *)
-    print -u2 "usage: dopa-glow ok|fail|off|status [TTY] | ripple TTY ROW COL ROWS COLS"
+    print -u2 "usage: dopa-glow ok|fail|off|status [TTY] | config | ripple TTY ROW COL ROWS COLS"
     exit 2
     ;;
 esac
