@@ -1,0 +1,168 @@
+#!/bin/zsh -f
+# rainbow-glow: コマンド成功で画面全体（ターミナル背景）を虹色に光らせる
+#   rainbow-glow ok   [tty]   成功。連続成功数(streak)+1 → 光る
+#   rainbow-glow fail [tty]   失敗。streak=0 → 光を止めて背景を元に戻す
+#   rainbow-glow off  [tty]   止める（streakは維持）
+#   rainbow-glow status
+#   rainbow-glow ripple TTY ROW COL ROWS COLS   虹の波紋アニメーション
+# tty を省略すると親プロセスを辿って端末を探す（Claude Code のフック用）
+#
+# 環境変数:
+#   RAINBOW_ALWAYS_AT=5   この連続成功数から「常に光る」モード
+#   RAINBOW_MAX_LEVEL=0.38 常時発光の最大明るさ (0-1)
+#   RAINBOW_FLASH=0.75     成功した瞬間のフラッシュの明るさ (0-1)
+#   RAINBOW_SUCCESS=0      で完全無効
+
+zmodload zsh/datetime zsh/zselect zsh/mathfunc 2>/dev/null
+[[ ${RAINBOW_SUCCESS:-1} == 0 ]] && exit 0
+
+STATE=${XDG_CACHE_HOME:-$HOME/.cache}/rainbow-glow
+mkdir -p $STATE
+STREAK_FILE=$STATE/streak
+ALWAYS_AT=${RAINBOW_ALWAYS_AT:-5}
+
+find_tty() {
+  local p=$$ t
+  while (( p > 1 )); do
+    t=$(ps -o tty= -p $p 2>/dev/null | tr -d ' ')
+    [[ -n $t && $t != '??' ]] && { print -r -- /dev/$t; return }
+    p=$(ps -o ppid= -p $p 2>/dev/null | tr -d ' ')
+    [[ -z $p ]] && return 1
+  done
+  return 1
+}
+
+cmd=${1:-status}
+tty=${2:-}
+[[ -z $tty ]] && tty=$(find_tty)
+[[ -n $tty && -w $tty ]] || { [[ $cmd == status ]] || exit 0 }
+key=${tty//\//_}
+PIDF=$STATE/daemon$key.pid
+PULSE=$STATE/pulse$key
+
+read_streak() { local s; s=$(<$STREAK_FILE) 2>/dev/null; print -r -- ${s:-0} }
+
+daemon_alive() { [[ -f $PIDF ]] && kill -0 $(<$PIDF) 2>/dev/null }
+
+stop_daemon() {
+  if daemon_alive; then kill $(<$PIDF) 2>/dev/null; fi
+  rm -f $PIDF
+  printf '\e]111\a' > $tty 2>/dev/null   # 背景色をデフォルトに戻す
+}
+
+# HSV(h:0-1, s, v) → #rrggbb
+hsv() {
+  local h=$1 s=$2 v=$3 i f p q t r g b
+  h=$(( (h - floor(h)) * 6 ))
+  i=$(( int(h) )); f=$(( h - i ))
+  p=$(( v * (1 - s) )); q=$(( v * (1 - s * f) )); t=$(( v * (1 - s * (1 - f)) ))
+  case $i in
+    0) r=$v g=$t b=$p ;; 1) r=$q g=$v b=$p ;; 2) r=$p g=$v b=$t ;;
+    3) r=$p g=$q b=$v ;; 4) r=$t g=$p b=$v ;; *) r=$v g=$p b=$q ;;
+  esac
+  printf -v REPLY '#%02x%02x%02x' $(( int(r*255) )) $(( int(g*255) )) $(( int(b*255) ))
+}
+
+run_daemon() {
+  trap 'printf "\e]111\a" > $tty 2>/dev/null; rm -f $PIDF; exit 0' TERM INT HUP
+  local pt hue=$(( EPOCHREALTIME - floor(EPOCHREALTIME) )) last=$EPOCHREALTIME now dt s speed base pulse age level
+  local maxl=${RAINBOW_MAX_LEVEL:-0.38} flash=${RAINBOW_FLASH:-0.75}
+  while [[ -w $tty ]]; do
+    now=$EPOCHREALTIME; dt=$(( now - last )); last=$now
+    s=0; [[ -f $STREAK_FILE ]] && s=$(<$STREAK_FILE)
+    # 速度: 1周の秒数が連続成功で短くなる (6秒 → 最短0.35秒)
+    speed=$(( 1.0 / (6.0 / (1 + s * 0.35) > 0.35 ? 6.0 / (1 + s * 0.35) : 0.35) ))
+    # 常時発光の明るさ: ALWAYS_AT 以上で点灯し、連続成功でじわじわ明るく
+    if (( s >= ALWAYS_AT )); then
+      base=$(( 0.14 + (s - ALWAYS_AT) * 0.03 )); (( base > maxl )) && base=$maxl
+    else
+      base=0
+    fi
+    # 成功直後のフラッシュ（0.6秒で減衰）
+    pt=0; [[ -f $PULSE ]] && pt=$(<$PULSE)
+    age=$(( now - pt ))
+    if (( age < 0.6 )); then pulse=$(( flash * (1 - age / 0.6) )); else pulse=0; fi
+    # フラッシュ中は虹を一気に一周させる
+    hue=$(( hue + dt * (speed + (pulse > 0 ? 1.7 : 0)) ))
+    level=$(( base > pulse ? base : pulse ))
+    if (( level <= 0 )); then
+      printf '\e]111\a' > $tty; rm -f $PIDF; exit 0
+    fi
+    hsv $hue 0.85 $level
+    printf '\e]11;%s\a' $REPLY > $tty || break
+    zselect -t 4   # 約25fps
+  done
+  rm -f $PIDF
+}
+
+# 虹の波紋: (oy,ox) から同心円状に7色の帯が画面端まで広がる
+# 代替スクリーンに描くので、終わると元の画面の内容はそのまま戻る
+ripple() {
+  local oy=$1 ox=$2 rows=$3 cols=$4
+  local s=0; [[ -f $STREAK_FILE ]] && s=$(<$STREAK_FILE)
+  # 7色（外側=赤 → 内側=紫）
+  local -a band=('255;40;40' '255;150;0' '255;235;0' '40;220;80' '0;170;255' '70;80;255' '190;60;255')
+  local bw=1.6 nb=${#band}
+  # 画面の一番遠い角までの距離（横は文字の縦横比で 1/2 に換算）
+  local maxr=0 d cy cx
+  for cy in 1 $rows; do for cx in 1 $cols; do
+    d=$(( sqrt(((cx - ox) * 0.5) ** 2 + (cy - oy) ** 2) ))
+    (( d > maxr )) && maxr=$d
+  done; done
+  maxr=$(( maxr + bw * nb ))
+  # フレーム数: 連続成功で減る = 波紋が速くなる (18 → 最少6)
+  local frames=$(( 18 - s * 1.5 )); (( frames < 6 )) && frames=6
+  local step=$(( maxr / frames ))
+  local r y dy ady k outer inner xo xi x1 x2 n buf
+  printf '\e[?1049h\e[?25l' > $tty
+  for (( r = step; r <= maxr + 0.001; r += step )); do
+    buf=$'\e[?2026h\e[0m\e[2J'
+    for (( y = 1; y <= rows; y++ )); do
+      dy=$(( y - oy )); ady=$(( abs(dy) ))
+      for (( k = 0; k < nb; k++ )); do
+        outer=$(( r - k * bw )); (( outer <= 0 )) && break
+        (( ady >= outer )) && continue
+        inner=$(( outer - bw )); (( inner < 0 )) && inner=0
+        xo=$(( 2 * sqrt(outer ** 2 - dy ** 2) ))
+        if (( ady < inner )); then xi=$(( 2 * sqrt(inner ** 2 - dy ** 2) )); else xi=0; fi
+        # 左側と右側の区間（中心付近では1本につながる）
+        for x1 x2 in $(( int(ox - xo) )) $(( int(ox - xi) )) $(( int(ox + xi) + 1 )) $(( int(ox + xo) )); do
+          (( x1 < 1 )) && x1=1; (( x2 > cols )) && x2=$cols
+          n=$(( x2 - x1 + 1 )); (( n <= 0 )) && continue
+          buf+=$'\e['"${y};${x1}H"$'\e[48;2;'"${band[k+1]}m${(l:n:)}"
+        done
+      done
+    done
+    buf+=$'\e[0m\e[?2026l'
+    printf '%s' $buf > $tty
+    zselect -t 2
+  done
+  printf '\e[0m\e[2J\e[?25h\e[?1049l' > $tty
+}
+
+case $cmd in
+  ripple)
+    ripple ${3:-1} ${4:-1} ${5:-24} ${6:-80}
+    ;;
+  ok|success)
+    s=$(( $(read_streak) + 1 ))
+    print $s > $STREAK_FILE
+    print $EPOCHREALTIME > $PULSE
+    if ! daemon_alive; then
+      ( run_daemon ) </dev/null >/dev/null 2>&1 &!
+      print $! > $PIDF
+    fi
+    ;;
+  fail)
+    print 0 > $STREAK_FILE
+    stop_daemon
+    ;;
+  off)
+    stop_daemon
+    ;;
+  status)
+    print "streak=$(read_streak) tty=${tty:-none} daemon=$(daemon_alive && print running || print stopped)"
+    ;;
+  *)
+    print -u2 "usage: rainbow-glow ok|fail|off|status [tty]"; exit 2 ;;
+esac
