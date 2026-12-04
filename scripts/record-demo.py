@@ -4,8 +4,8 @@
 出力されたエスケープシーケンスを小さな端末エミュレータで描いて GIF にする。
 
 使い方（リポジトリのルートで）:
-    python3 scripts/record-demo.py docs/demo.gif                 # 背景が光る
-    DOPA_GLOW_TARGET=fg python3 scripts/record-demo.py docs/demo-fg.gif   # 文字が光る
+    python3 scripts/record-demo.py docs/demo-fg.gif                       # 文字が光る（既定）
+    DOPA_GLOW_TARGET=bg python3 scripts/record-demo.py docs/demo.gif      # 背景が光る
 
 必要なもの: zsh, Python 3, Pillow (pip install pillow)
 フォントは DEMO_FONT で指定できる（既定: macOS の Menlo / Linux の DejaVu Sans Mono）。

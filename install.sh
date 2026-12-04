@@ -68,8 +68,8 @@ else
 # 同じ名前の環境変数があると、そちらが優先されます。
 # 変更は次に光ったときから反映されます（光り続けている最中なら、一度失敗するか `dopa-glow off` の後）。
 
-# 虹色にするもの: bg（背景）/ fg（文字）/ both（両方）
-DOPA_GLOW_TARGET=bg
+# 虹色にするもの: fg（文字）/ bg（背景）/ both（両方）
+DOPA_GLOW_TARGET=fg
 
 # 0 で演出をすべて止める
 #DOPA_GLOW_SUCCESS=1

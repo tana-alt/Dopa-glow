@@ -51,14 +51,14 @@ load_config
 : ${DOPA_GLOW_ALWAYS_AT:=5}     # この連続成功数から光り続ける。0 で光り続けない
 : ${DOPA_GLOW_MAX_LEVEL:=0.38}  # 光り続けるときの明るさの上限 (0-1)
 : ${DOPA_GLOW_FLASH:=0.75}      # 成功した瞬間の明るさ (0-1)
-: ${DOPA_GLOW_TARGET:=bg}       # 虹色にするもの: bg（背景）| fg（文字）| both（両方）
+: ${DOPA_GLOW_TARGET:=fg}       # 虹色にするもの: fg（文字）| bg（背景）| both（両方）
 : ${DOPA_GLOW_FPS:=20}          # フラッシュ中に色を書き換える回数/秒
 : ${DOPA_GLOW_IDLE_FPS:=8}      # 光り続けている間に色を書き換える回数/秒
 : ${DOPA_GLOW_RIPPLE:=1}        # 0 で波紋を出さない
 FLASH_SEC=0.6                 # フラッシュが消えるまでの秒数
 
 [[ $DOPA_GLOW_SUCCESS == 0 ]] && exit 0
-[[ $DOPA_GLOW_TARGET == (bg|fg|both) ]] || DOPA_GLOW_TARGET=bg
+[[ $DOPA_GLOW_TARGET == (bg|fg|both) ]] || DOPA_GLOW_TARGET=fg
 use_bg() { [[ $DOPA_GLOW_TARGET != fg ]] }
 use_fg() { [[ $DOPA_GLOW_TARGET != bg ]] }
 

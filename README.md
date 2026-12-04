@@ -7,9 +7,9 @@
  **🌈連続成功で加速<br>**
  **🌈Claude Code 対応<br>**
 
-| 背景が光る（既定） | 文字が光る（`DOPA_GLOW_TARGET=fg`） |
+| 文字が光る（既定） | 背景が光る（`DOPA_GLOW_TARGET=bg`） |
 |---|---|
-| ![背景が虹色に光り、虹の波紋が広がるデモ](docs/demo.gif) | ![文字が虹色に光るデモ](docs/demo-fg.gif) |
+| ![文字が虹色に光り、虹の波紋が広がるデモ](docs/demo-fg.gif) | ![背景が虹色に光り、虹の波紋が広がるデモ](docs/demo.gif) |
 
 ## インストール
 
@@ -47,8 +47,8 @@ cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 
 | 状態 | 光り方 |
 |---|---|
-| 成功 1〜4 回目 | 背景が明るく光り、約 0.6 秒で虹が一周する |
-| 5 回連続以降 | 背景が虹色に光り続ける |
+| 成功 1〜4 回目 | 文字（`bg` なら背景）が明るく光り、約 0.6 秒で虹が一周する |
+| 5 回連続以降 | 文字（`bg` なら背景）が虹色に光り続ける |
 | さらに連続 | 色が回る速さと波紋が速くなり、少しずつ明るくなる |
 | 失敗 | リセットされます |
 
@@ -58,7 +58,7 @@ cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 
 ```sh
 # ~/.config/dopa-glow/config
-DOPA_GLOW_TARGET=fg
+DOPA_GLOW_TARGET=bg
 ```
 
 同じ名前の環境変数を指定すると、そちらが優先されます。
@@ -66,7 +66,7 @@ DOPA_GLOW_TARGET=fg
 | 変数 | 既定値 | 意味 |
 |---|---|---|
 | `DOPA_GLOW_SUCCESS` | `1` | `0` で演出をすべて止める |
-| `DOPA_GLOW_TARGET` | `bg` | 虹色にするもの。`bg`（背景）/ `fg`（文字）/ `both`（両方） |
+| `DOPA_GLOW_TARGET` | `fg` | 虹色にするもの。`fg`（文字）/ `bg`（背景）/ `both`（両方） |
 | `DOPA_GLOW_RIPPLE` | `1` | `0` で波紋だけ止める |
 | `DOPA_GLOW_ALWAYS_AT` | `5` | 光り続けるモードに入る連続成功数 |
 | `DOPA_GLOW_MAX_LEVEL` | `0.38` | 光り続けるときの明るさの上限（0〜1） |
