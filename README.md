@@ -54,14 +54,12 @@ cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 
 ## 設定
 
-設定ファイル `~/.config/dopa-glow/config` に書きます（インストール時にひな形ができます）。zsh でも Claude Code のコマンドでも同じ設定が効きます。
+設定ファイル `~/.config/dopa-glow/config` に書きます（インストール時にひな形ができます）。zsh でも Claude Code のコマンドでも同じ設定が有効です。
 
 ```sh
 # ~/.config/dopa-glow/config
-DOPA_GLOW_TARGET=bg
+DOPA_GLOW_TARGET=bg //背景を光らせる設定
 ```
-
-同じ名前の環境変数を指定すると、そちらが優先されます。
 
 | 変数 | 既定値 | 意味 |
 |---|---|---|
