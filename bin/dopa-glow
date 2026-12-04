@@ -1,0 +1,263 @@
+#!/bin/zsh -f
+# dopa-glow — コマンドが成功するとターミナルを虹色に光らせる
+#
+# 使い方:
+#   dopa-glow ok     [TTY]   成功を記録して光らせる
+#   dopa-glow fail   [TTY]   連続成功数を 0 にして光を止める
+#   dopa-glow off    [TTY]   光を止める（連続成功数は残す）
+#   dopa-glow status [TTY]   状態を表示
+#   dopa-glow ripple  TTY ROW COL ROWS COLS   虹の波紋（zsh フックから呼ぶ）
+#   dopa-glow save-bg TTY COLOR               元の背景色を記録（zsh フックから呼ぶ）
+#
+# TTY を省略すると、親プロセスをたどって端末を探す（Claude Code のフック用）。
+#
+# 仕組み:
+#   背景の発光 … 常駐プロセス（光っている間だけ動く）が OSC 11 で背景色を書き換える。
+#                 ok を受けると USR1 シグナルで知らせ、ファイルを毎回読み直さない。
+#   波紋       … 代替スクリーンに同心円を描く。フレームは awk でまとめて計算する。
+
+setopt extended_glob
+zmodload zsh/datetime zsh/mathfunc zsh/system 2>/dev/null
+
+# ---- 設定（環境変数で上書きできる） ----
+: ${RAINBOW_SUCCESS:=1}       # 0 で何もしない
+: ${RAINBOW_ALWAYS_AT:=5}     # この連続成功数から光り続ける。0 で光り続けない
+: ${RAINBOW_MAX_LEVEL:=0.38}  # 光り続けるときの明るさの上限 (0-1)
+: ${RAINBOW_FLASH:=0.75}      # 成功した瞬間の明るさ (0-1)
+: ${RAINBOW_FPS:=20}          # フラッシュ中に背景を書き換える回数/秒
+: ${RAINBOW_IDLE_FPS:=8}      # 光り続けている間に背景を書き換える回数/秒
+FLASH_SEC=0.6                 # フラッシュが消えるまでの秒数
+
+[[ $RAINBOW_SUCCESS == 0 ]] && exit 0
+
+STATE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dopa-glow
+STREAK_FILE=$STATE_DIR/streak
+
+# 待機: zselect があれば使い、なければ sleep（単位は 1/100 秒）
+if zmodload zsh/zselect 2>/dev/null; then
+  nap() { zselect -t $1 }
+else
+  nap() { sleep $(( $1 / 100.0 )) }
+fi
+
+# ---- 端末と状態ファイル ----
+
+find_tty() {
+  local pid=$$ tty
+  while (( pid > 1 )); do
+    tty=$(ps -o tty= -p $pid 2>/dev/null); tty=${tty// /}
+    if [[ -n $tty && $tty != '??' && $tty != '?' ]]; then
+      print -r -- /dev/$tty; return 0
+    fi
+    pid=$(ps -o ppid= -p $pid 2>/dev/null); pid=${pid// /}
+    [[ -n $pid ]] || return 1
+  done
+  return 1
+}
+
+read_streak() {
+  REPLY=0
+  [[ -f $STREAK_FILE ]] && REPLY=$(<$STREAK_FILE)
+  [[ $REPLY == <-> ]] || REPLY=0
+}
+
+daemon_pid() {
+  [[ -f $PID_FILE ]] || return 1
+  REPLY=$(<$PID_FILE)
+  [[ $REPLY == <-> ]] && kill -0 $REPLY 2>/dev/null
+}
+
+# 背景を元に戻す: 記録した元の色があればそれ、なければ端末の既定色 (OSC 111)
+restore_bg() {
+  local fd=$1
+  if [[ -f $BG_FILE ]]; then
+    print -rn -u $fd -- $'\e]11;'"$(<$BG_FILE)"$'\a'
+  else
+    print -rn -u $fd -- $'\e]111\a'
+  fi
+}
+
+# ---- 色 ----
+
+# HSV (h: 0-1 で一周, s, v: 0-1) → REPLY="#rrggbb"
+hsv() {
+  local h=$(( ($1 - floor($1)) * 6 )) s=$2 v=$3
+  local i=$(( int(h) )) f p q t r g b
+  f=$(( h - i ))
+  p=$(( v * (1 - s) )); q=$(( v * (1 - s * f) )); t=$(( v * (1 - s * (1 - f)) ))
+  case $i in
+    0) r=$v g=$t b=$p ;;  1) r=$q g=$v b=$p ;;  2) r=$p g=$v b=$t ;;
+    3) r=$p g=$q b=$v ;;  4) r=$t g=$p b=$v ;;  *) r=$v g=$p b=$q ;;
+  esac
+  printf -v REPLY '#%02x%02x%02x' $(( int(r*255) )) $(( int(g*255) )) $(( int(b*255) ))
+}
+
+# 光り続けるときの明るさ（連続成功数に応じて上がる）
+steady_level() {
+  local s=$1
+  if (( RAINBOW_ALWAYS_AT <= 0 || s < RAINBOW_ALWAYS_AT )); then
+    REPLY=0
+  else
+    REPLY=$(( 0.14 + (s - RAINBOW_ALWAYS_AT) * 0.03 ))
+    (( REPLY > RAINBOW_MAX_LEVEL )) && REPLY=$RAINBOW_MAX_LEVEL
+  fi
+}
+
+# 色が一周する速さ（周/秒）: 6 秒で一周 → 連続成功で最短 0.35 秒
+cycle_speed() {
+  local sec=$(( 6.0 / (1 + $1 * 0.35) ))
+  (( sec < 0.35 )) && sec=0.35
+  REPLY=$(( 1.0 / sec ))
+}
+
+# ---- 背景を光らせる常駐プロセス ----
+
+glow_daemon() {
+  # 多重起動を防ぐ: PID ファイルを作れた 1 つだけが動く
+  setopt local_options no_clobber
+  { print $sysparams[pid] > $PID_FILE } 2>/dev/null || return 0
+
+  local fd
+  exec {fd}>>$tty || { rm -f $PID_FILE; return 1 }
+
+  local streak level speed pulse=$EPOCHREALTIME
+  update_state() {
+    read_streak; streak=$REPLY
+    steady_level $streak; level=$REPLY
+    cycle_speed $streak; speed=$REPLY
+  }
+  update_state
+  trap 'pulse=$EPOCHREALTIME; update_state' USR1
+  trap 'restore_bg $fd; rm -f $PID_FILE; exit 0' TERM INT HUP
+
+  local hue=$(( EPOCHREALTIME - floor(EPOCHREALTIME) )) last=$EPOCHREALTIME
+  local now age flash bright color prev=''
+  while true; do
+    now=$EPOCHREALTIME
+    age=$(( now - pulse ))
+    flash=0
+    (( age < FLASH_SEC )) && flash=$(( RAINBOW_FLASH * (1 - age / FLASH_SEC) ))
+    bright=$(( flash > level ? flash : level ))
+    (( bright > 0 )) || break
+
+    # フラッシュ中は虹を一気に一周させる
+    hue=$(( hue + (now - last) * (speed + (flash > 0 ? 1.7 : 0)) ))
+    last=$now
+
+    hsv $hue 0.85 $bright; color=$REPLY
+    if [[ $color != $prev ]]; then
+      print -rn -u $fd -- $'\e]11;'"$color"$'\a' 2>/dev/null || break   # 端末が閉じたら終わる
+      prev=$color
+    fi
+    nap $(( flash > 0 ? 100 / RAINBOW_FPS : 100 / RAINBOW_IDLE_FPS ))
+  done
+  restore_bg $fd
+  rm -f $PID_FILE
+}
+
+# ---- 虹の波紋 ----
+
+# (oy, ox) を中心に、外側が赤・内側が紫の 7 色の輪が画面の端まで広がる。
+# 各フレームを awk で計算し、区切り文字 \036 で区切って出力する。
+ripple_frames() {
+  awk -v oy=$1 -v ox=$2 -v rows=$3 -v cols=$4 -v frames=$5 '
+    function span(y, a, b, k,    n) {
+      if (a < 1) a = 1
+      if (b > cols) b = cols
+      n = b - a + 1
+      if (n > 0) out = out sprintf("\033[%d;%dH\033[48;2;%sm%s", y, a, band[k], substr(blank, 1, n))
+    }
+    BEGIN {
+      nb = split("255;40;40 255;150;0 255;235;0 40;220;80 0;170;255 70;80;255 190;60;255", band, " ")
+      bw = 1.6                                   # 1 色の帯の太さ（行数）
+      blank = ""; for (i = 0; i < cols; i++) blank = blank " "
+      # 一番遠い角までの距離。文字は縦長なので横方向は 1/2 で数える
+      maxr = 0
+      for (cy = 1; cy <= rows; cy += rows - 1) for (cx = 1; cx <= cols; cx += cols - 1) {
+        d = sqrt(((cx - ox) / 2) ^ 2 + (cy - oy) ^ 2); if (d > maxr) maxr = d
+      }
+      maxr += bw * nb
+      for (f = 1; f <= frames; f++) {
+        r = maxr * f / frames
+        out = "\033[?2026h\033[0m\033[2J"
+        for (y = 1; y <= rows; y++) {
+          dy = y - oy; dy2 = dy * dy; ady = dy < 0 ? -dy : dy
+          for (k = 1; k <= nb; k++) {
+            outer = r - (k - 1) * bw
+            if (outer <= 0) break
+            if (ady >= outer) continue
+            inner = outer - bw; if (inner < 0) inner = 0
+            xo = 2 * sqrt(outer * outer - dy2)
+            xi = ady < inner ? 2 * sqrt(inner * inner - dy2) : 0
+            span(y, int(ox - xo), int(ox - xi), k)
+            span(y, int(ox + xi) + 1, int(ox + xo), k)
+          }
+        }
+        printf "%s\033[0m\033[?2026l\036", out
+      }
+    }'
+}
+
+ripple() {
+  local oy=$1 ox=$2 rows=$3 cols=$4 fd frame
+  read_streak
+  # フレーム数が少ないほど速く広がる: 14 → 連続成功で最少 6
+  local frames=$(( 14 - REPLY )); (( frames < 6 )) && frames=6
+
+  exec {fd}>>$tty || return 1
+  local leave=$'\e[0m\e[2J\e[?25h\e[?1049l'
+  trap 'print -rn -u $fd -- $leave; exit 130' INT TERM
+  print -rn -u $fd -- $'\e[?1049h\e[?25l'
+  ripple_frames $oy $ox $rows $cols $frames | while IFS= read -r -d $'\036' frame; do
+    print -rn -u $fd -- $frame
+    nap 2
+  done
+  print -rn -u $fd -- $leave
+}
+
+# ---- コマンド ----
+
+cmd=${1:-status}
+tty=${2:-}
+[[ -n $tty ]] || tty=$(find_tty)
+if [[ -z $tty || ! -w $tty ]]; then
+  [[ $cmd == status ]] && { read_streak; print "streak=$REPLY tty=none"; }
+  exit 0
+fi
+[[ -d $STATE_DIR ]] || mkdir -p $STATE_DIR
+key=${tty//\//_}
+PID_FILE=$STATE_DIR/daemon$key.pid
+BG_FILE=$STATE_DIR/bg$key
+
+case $cmd in
+  ok|success)
+    read_streak
+    print $(( REPLY + 1 )) > $STREAK_FILE
+    if daemon_pid; then
+      kill -USR1 $REPLY 2>/dev/null
+    else
+      rm -f $PID_FILE
+      glow_daemon </dev/null >/dev/null 2>&1 &!
+    fi
+    ;;
+  fail)
+    print 0 > $STREAK_FILE
+    ;|
+  fail|off)
+    daemon_pid && kill -TERM $REPLY 2>/dev/null
+    ;;
+  ripple)
+    ripple ${3:-1} ${4:-1} ${5:-24} ${6:-80}
+    ;;
+  save-bg)
+    [[ $3 == (\#|rgb:)[0-9a-fA-F/]## ]] && print -r -- $3 > $BG_FILE
+    ;;
+  status)
+    read_streak
+    print "streak=$REPLY tty=$tty daemon=$(daemon_pid && print running || print stopped)"
+    ;;
+  *)
+    print -u2 "usage: dopa-glow ok|fail|off|status [TTY] | ripple TTY ROW COL ROWS COLS"
+    exit 2
+    ;;
+esac
