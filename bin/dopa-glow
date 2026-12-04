@@ -8,11 +8,13 @@
 #   dopa-glow status [TTY]   状態を表示
 #   dopa-glow ripple  TTY ROW COL ROWS COLS   虹の波紋（zsh フックから呼ぶ）
 #   dopa-glow save-bg TTY COLOR               元の背景色を記録（zsh フックから呼ぶ）
+#   dopa-glow save-fg TTY COLOR               元の文字色を記録（zsh フックから呼ぶ）
 #
 # TTY を省略すると、親プロセスをたどって端末を探す（Claude Code のフック用）。
 #
 # 仕組み:
-#   背景の発光 … 常駐プロセス（光っている間だけ動く）が OSC 11 で背景色を書き換える。
+#   発光       … 常駐プロセス（光っている間だけ動く）が OSC 11（背景色）や
+#                 OSC 10（文字色）を書き換える。どちらを光らせるかは DOPA_GLOW_TARGET で選ぶ。
 #                 ok を受けると USR1 シグナルで知らせ、ファイルを毎回読み直さない。
 #   波紋       … 代替スクリーンに同心円を描く。フレームは awk でまとめて計算する。
 
@@ -24,11 +26,15 @@ zmodload zsh/datetime zsh/mathfunc zsh/system 2>/dev/null
 : ${DOPA_GLOW_ALWAYS_AT:=5}     # この連続成功数から光り続ける。0 で光り続けない
 : ${DOPA_GLOW_MAX_LEVEL:=0.38}  # 光り続けるときの明るさの上限 (0-1)
 : ${DOPA_GLOW_FLASH:=0.75}      # 成功した瞬間の明るさ (0-1)
-: ${DOPA_GLOW_FPS:=20}          # フラッシュ中に背景を書き換える回数/秒
-: ${DOPA_GLOW_IDLE_FPS:=8}      # 光り続けている間に背景を書き換える回数/秒
+: ${DOPA_GLOW_TARGET:=bg}       # 虹色にするもの: bg（背景）| fg（文字）| both（両方）
+: ${DOPA_GLOW_FPS:=20}          # フラッシュ中に色を書き換える回数/秒
+: ${DOPA_GLOW_IDLE_FPS:=8}      # 光り続けている間に色を書き換える回数/秒
 FLASH_SEC=0.6                 # フラッシュが消えるまでの秒数
 
 [[ $DOPA_GLOW_SUCCESS == 0 ]] && exit 0
+[[ $DOPA_GLOW_TARGET == (bg|fg|both) ]] || DOPA_GLOW_TARGET=bg
+use_bg() { [[ $DOPA_GLOW_TARGET != fg ]] }
+use_fg() { [[ $DOPA_GLOW_TARGET != bg ]] }
 
 STATE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dopa-glow
 STREAK_FILE=$STATE_DIR/streak
@@ -67,19 +73,23 @@ daemon_pid() {
   [[ $REPLY == <-> ]] && kill -0 $REPLY 2>/dev/null
 }
 
-# 背景を元に戻す: 記録した元の色があればそれ、なければ端末の既定色 (OSC 111)
-restore_bg() {
+# 色を元に戻す: 記録した元の色があればそれ、なければ端末の既定色
+#   背景: OSC 11 / 既定に戻す OSC 111    文字: OSC 10 / 既定に戻す OSC 110
+restore_colors() {
   local fd=$1
-  if [[ -f $BG_FILE ]]; then
-    print -rn -u $fd -- $'\e]11;'"$(<$BG_FILE)"$'\a'
-  else
-    print -rn -u $fd -- $'\e]111\a'
+  if use_bg; then
+    if [[ -f $BG_FILE ]]; then print -rn -u $fd -- $'\e]11;'"$(<$BG_FILE)"$'\a'
+    else print -rn -u $fd -- $'\e]111\a'; fi
+  fi
+  if use_fg; then
+    if [[ -f $FG_FILE ]]; then print -rn -u $fd -- $'\e]10;'"$(<$FG_FILE)"$'\a'
+    else print -rn -u $fd -- $'\e]110\a'; fi
   fi
 }
 
 # ---- 色 ----
 
-# HSV (h: 0-1 で一周, s, v: 0-1) → REPLY="#rrggbb"
+# HSV (h: 0-1 で一周, s, v: 0-1) → reply=(r g b)（各 0-1）
 hsv() {
   local h=$(( ($1 - floor($1)) * 6 )) s=$2 v=$3
   local i=$(( int(h) )) f p q t r g b
@@ -89,7 +99,28 @@ hsv() {
     0) r=$v g=$t b=$p ;;  1) r=$q g=$v b=$p ;;  2) r=$p g=$v b=$t ;;
     3) r=$p g=$q b=$v ;;  4) r=$t g=$p b=$v ;;  *) r=$v g=$p b=$q ;;
   esac
-  printf -v REPLY '#%02x%02x%02x' $(( int(r*255) )) $(( int(g*255) )) $(( int(b*255) ))
+  reply=($r $g $b)
+}
+
+# reply=(r g b) → REPLY="#rrggbb"
+to_hex() {
+  printf -v REPLY '#%02x%02x%02x' $(( int(reply[1]*255) )) $(( int(reply[2]*255) )) $(( int(reply[3]*255) ))
+}
+
+# "#rrggbb" か "rgb:RRRR/GGGG/BBBB" → reply=(r g b)（各 0-1）。読めなければ明るい灰色
+parse_color() {
+  local c=$1 r g b
+  if [[ $c == \#[0-9a-fA-F](#c6) ]]; then
+    r=${c[2,3]} g=${c[4,5]} b=${c[6,7]}
+  elif [[ $c == rgb:* ]]; then
+    local -a parts=(${(s:/:)c#rgb:})
+    r=${parts[1][1,2]} g=${parts[2][1,2]} b=${parts[3][1,2]}
+  fi
+  if [[ -n $r && -n $g && -n $b ]]; then
+    reply=($(( 16#$r / 255.0 )) $(( 16#$g / 255.0 )) $(( 16#$b / 255.0 )))
+  else
+    reply=(0.83 0.83 0.83)
+  fi
 }
 
 # 光り続けるときの明るさ（連続成功数に応じて上がる）
@@ -110,7 +141,7 @@ cycle_speed() {
   REPLY=$(( 1.0 / sec ))
 }
 
-# ---- 背景を光らせる常駐プロセス ----
+# ---- 色を光らせる常駐プロセス ----
 
 glow_daemon() {
   # 多重起動を防ぐ: PID ファイルを作れた 1 つだけが動く
@@ -128,10 +159,14 @@ glow_daemon() {
   }
   update_state
   trap 'pulse=$EPOCHREALTIME; update_state' USR1
-  trap 'restore_bg $fd; rm -f $PID_FILE; exit 0' TERM INT HUP
+  trap 'restore_colors $fd; rm -f $PID_FILE; exit 0' TERM INT HUP
+
+  # 文字色は「元の文字色」と「虹色」を混ぜる（読めなくならないように明るさは保つ）
+  local -a base_fg
+  parse_color "$( [[ -f $FG_FILE ]] && print -r -- "$(<$FG_FILE)" )"; base_fg=($reply)
 
   local hue=$(( EPOCHREALTIME - floor(EPOCHREALTIME) )) last=$EPOCHREALTIME
-  local now age flash bright color prev=''
+  local now age flash bright mix color prev_bg='' prev_fg=''
   while true; do
     now=$EPOCHREALTIME
     age=$(( now - pulse ))
@@ -144,14 +179,32 @@ glow_daemon() {
     hue=$(( hue + (now - last) * (speed + (flash > 0 ? 1.7 : 0)) ))
     last=$now
 
-    hsv $hue 0.85 $bright; color=$REPLY
-    if [[ $color != $prev ]]; then
-      print -rn -u $fd -- $'\e]11;'"$color"$'\a' 2>/dev/null || break   # 端末が閉じたら終わる
-      prev=$color
+    # 背景: 虹色の明るさを bright にする
+    if use_bg; then
+      hsv $hue 0.85 $bright; to_hex; color=$REPLY
+      if [[ $color != $prev_bg ]]; then
+        print -rn -u $fd -- $'\e]11;'"$color"$'\a' 2>/dev/null || break   # 端末が閉じたら終わる
+        prev_bg=$color
+      fi
+    fi
+    # 文字: 元の文字色に虹色を混ぜる。both のときは背景の反対側の色にして読みやすくする
+    if use_fg; then
+      mix=$(( bright * 2.6 > 1 ? 1 : bright * 2.6 ))
+      local fg_hue=$hue
+      use_bg && fg_hue=$(( hue + 0.5 ))
+      hsv $fg_hue 0.75 1.0
+      reply=($(( base_fg[1] + (reply[1] - base_fg[1]) * mix ))
+             $(( base_fg[2] + (reply[2] - base_fg[2]) * mix ))
+             $(( base_fg[3] + (reply[3] - base_fg[3]) * mix )))
+      to_hex; color=$REPLY
+      if [[ $color != $prev_fg ]]; then
+        print -rn -u $fd -- $'\e]10;'"$color"$'\a' 2>/dev/null || break
+        prev_fg=$color
+      fi
     fi
     nap $(( flash > 0 ? 100 / DOPA_GLOW_FPS : 100 / DOPA_GLOW_IDLE_FPS ))
   done
-  restore_bg $fd
+  restore_colors $fd
   rm -f $PID_FILE
 }
 
@@ -228,6 +281,7 @@ fi
 key=${tty//\//_}
 PID_FILE=$STATE_DIR/daemon$key.pid
 BG_FILE=$STATE_DIR/bg$key
+FG_FILE=$STATE_DIR/fg$key
 
 case $cmd in
   ok|success)
@@ -249,8 +303,9 @@ case $cmd in
   ripple)
     ripple ${3:-1} ${4:-1} ${5:-24} ${6:-80}
     ;;
-  save-bg)
-    [[ $3 == (\#|rgb:)[0-9a-fA-F/]## ]] && print -r -- $3 > $BG_FILE
+  save-bg|save-fg)
+    [[ $3 == (\#|rgb:)[0-9a-fA-F/]## ]] || exit 0
+    if [[ $cmd == save-bg ]]; then print -r -- $3 > $BG_FILE; else print -r -- $3 > $FG_FILE; fi
     ;;
   status)
     read_streak

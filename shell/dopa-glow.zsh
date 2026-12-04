@@ -22,12 +22,16 @@ _rg_query() {
   [[ -n $reply ]]
 }
 
-# 初回だけ元の背景色を記録する（OSC 111 で戻せない端末でも元の色に戻すため）
+# 初回だけ元の背景色と文字色を記録する
+# （OSC 111 / 110 で既定色に戻せない端末でも元の色に戻すため。文字色は虹色と混ぜる元にもなる）
 _rg_save_bg() {
   setopt local_options extended_glob
   _rg_bg_saved=1
-  _rg_query $'\e]11;?\a' $'\a' || return
-  [[ $REPLY == (#b)*(rgb:[0-9a-fA-F/]##)* ]] && $_rg_bin save-bg $TTY $match[1]
+  local osc kind
+  for osc kind in 11 bg 10 fg; do
+    _rg_query $'\e]'$osc$';?\a' $'\a' || continue
+    [[ $REPLY == (#b)*(rgb:[0-9a-fA-F/]##)* ]] && $_rg_bin save-$kind $TTY $match[1]
+  done
 }
 
 # 波紋の中心を「打ったコマンドの真ん中あたり」にして波紋を出す
