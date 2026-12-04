@@ -54,11 +54,11 @@ cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 
 | 変数 | 既定値 | 意味 |
 |---|---|---|
-| `RAINBOW_SUCCESS` | `1` | `0` で演出をすべて止める |
-| `RAINBOW_RIPPLE` | `1` | `0` で波紋だけ止める |
-| `RAINBOW_ALWAYS_AT` | `5` | 光り続けるモードに入る連続成功数 |
-| `RAINBOW_MAX_LEVEL` | `0.38` | 光り続けるときの明るさの上限（0〜1） |
-| `RAINBOW_FLASH` | `0.75` | 成功した瞬間の光の強さ（0〜1） |
+| `DOPA_GLOW_SUCCESS` | `1` | `0` で演出をすべて止める |
+| `DOPA_GLOW_RIPPLE` | `1` | `0` で波紋だけ止める |
+| `DOPA_GLOW_ALWAYS_AT` | `5` | 光り続けるモードに入る連続成功数 |
+| `DOPA_GLOW_MAX_LEVEL` | `0.38` | 光り続けるときの明るさの上限（0〜1） |
+| `DOPA_GLOW_FLASH` | `0.75` | 成功した瞬間の光の強さ（0〜1） |
 
 コマンド:
 

@@ -20,15 +20,15 @@ setopt extended_glob
 zmodload zsh/datetime zsh/mathfunc zsh/system 2>/dev/null
 
 # ---- 設定（環境変数で上書きできる） ----
-: ${RAINBOW_SUCCESS:=1}       # 0 で何もしない
-: ${RAINBOW_ALWAYS_AT:=5}     # この連続成功数から光り続ける。0 で光り続けない
-: ${RAINBOW_MAX_LEVEL:=0.38}  # 光り続けるときの明るさの上限 (0-1)
-: ${RAINBOW_FLASH:=0.75}      # 成功した瞬間の明るさ (0-1)
-: ${RAINBOW_FPS:=20}          # フラッシュ中に背景を書き換える回数/秒
-: ${RAINBOW_IDLE_FPS:=8}      # 光り続けている間に背景を書き換える回数/秒
+: ${DOPA_GLOW_SUCCESS:=1}       # 0 で何もしない
+: ${DOPA_GLOW_ALWAYS_AT:=5}     # この連続成功数から光り続ける。0 で光り続けない
+: ${DOPA_GLOW_MAX_LEVEL:=0.38}  # 光り続けるときの明るさの上限 (0-1)
+: ${DOPA_GLOW_FLASH:=0.75}      # 成功した瞬間の明るさ (0-1)
+: ${DOPA_GLOW_FPS:=20}          # フラッシュ中に背景を書き換える回数/秒
+: ${DOPA_GLOW_IDLE_FPS:=8}      # 光り続けている間に背景を書き換える回数/秒
 FLASH_SEC=0.6                 # フラッシュが消えるまでの秒数
 
-[[ $RAINBOW_SUCCESS == 0 ]] && exit 0
+[[ $DOPA_GLOW_SUCCESS == 0 ]] && exit 0
 
 STATE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/dopa-glow
 STREAK_FILE=$STATE_DIR/streak
@@ -95,11 +95,11 @@ hsv() {
 # 光り続けるときの明るさ（連続成功数に応じて上がる）
 steady_level() {
   local s=$1
-  if (( RAINBOW_ALWAYS_AT <= 0 || s < RAINBOW_ALWAYS_AT )); then
+  if (( DOPA_GLOW_ALWAYS_AT <= 0 || s < DOPA_GLOW_ALWAYS_AT )); then
     REPLY=0
   else
-    REPLY=$(( 0.14 + (s - RAINBOW_ALWAYS_AT) * 0.03 ))
-    (( REPLY > RAINBOW_MAX_LEVEL )) && REPLY=$RAINBOW_MAX_LEVEL
+    REPLY=$(( 0.14 + (s - DOPA_GLOW_ALWAYS_AT) * 0.03 ))
+    (( REPLY > DOPA_GLOW_MAX_LEVEL )) && REPLY=$DOPA_GLOW_MAX_LEVEL
   fi
 }
 
@@ -136,7 +136,7 @@ glow_daemon() {
     now=$EPOCHREALTIME
     age=$(( now - pulse ))
     flash=0
-    (( age < FLASH_SEC )) && flash=$(( RAINBOW_FLASH * (1 - age / FLASH_SEC) ))
+    (( age < FLASH_SEC )) && flash=$(( DOPA_GLOW_FLASH * (1 - age / FLASH_SEC) ))
     bright=$(( flash > level ? flash : level ))
     (( bright > 0 )) || break
 
@@ -149,7 +149,7 @@ glow_daemon() {
       print -rn -u $fd -- $'\e]11;'"$color"$'\a' 2>/dev/null || break   # 端末が閉じたら終わる
       prev=$color
     fi
-    nap $(( flash > 0 ? 100 / RAINBOW_FPS : 100 / RAINBOW_IDLE_FPS ))
+    nap $(( flash > 0 ? 100 / DOPA_GLOW_FPS : 100 / DOPA_GLOW_IDLE_FPS ))
   done
   restore_bg $fd
   rm -f $PID_FILE

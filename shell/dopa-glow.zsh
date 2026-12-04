@@ -1,6 +1,6 @@
 # dopa-glow: zsh integration
 # コマンドが成功すると背景が虹色に光り、打ったコマンドのあたりから虹の波紋が広がる。
-#   無効化: RAINBOW_SUCCESS=0   波紋だけ無効: RAINBOW_RIPPLE=0
+#   無効化: DOPA_GLOW_SUCCESS=0   波紋だけ無効: DOPA_GLOW_RIPPLE=0
 
 [[ -o interactive ]] || return 0
 autoload -Uz add-zsh-hook
@@ -56,12 +56,12 @@ _rg_precmd() {
   local st=$?
   (( _rg_ran )) || return 0    # Enter だけのときは何もしない
   _rg_ran=0
-  [[ ${RAINBOW_SUCCESS:-1} == 0 ]] && return 0
+  [[ ${DOPA_GLOW_SUCCESS:-1} == 0 ]] && return 0
 
   if (( st == 0 )); then
     (( _rg_bg_saved )) || _rg_save_bg
     $_rg_bin ok $TTY
-    [[ ${RAINBOW_RIPPLE:-1} != 0 && -t 0 ]] && _rg_ripple
+    [[ ${DOPA_GLOW_RIPPLE:-1} != 0 && -t 0 ]] && _rg_ripple
   elif (( st != 130 )); then  # Ctrl-C は失敗扱いしない
     $_rg_bin fail $TTY
   fi
