@@ -79,7 +79,3 @@ curl -fsSL https://raw.githubusercontent.com/tana-alt/rainbow-glow/main/uninstal
 ```
 
 本体と zsh のフックを消し、`~/.zshrc` と `~/.claude/settings.json` から rainbow-glow の部分だけを取り除く。
-
-## License
-
-MIT
