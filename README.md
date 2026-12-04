@@ -10,20 +10,20 @@
 ## インストール
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/tana-alt/rainbow-glow/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tana-alt/Dopa-glow/main/install.sh | bash
 ```
 
 Claude Code のコマンドにも反応させる場合（`jq` が必要）:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/tana-alt/rainbow-glow/main/install.sh | bash -s -- --claude
+curl -fsSL https://raw.githubusercontent.com/tana-alt/Dopa-glow/main/install.sh | bash -s -- --claude
 ```
 
 clone してから入れることもできます:
 
 ```sh
-git clone https://github.com/tana-alt/rainbow-glow.git
-cd rainbow-glow && ./install.sh          # Claude Code も: ./install.sh --claude
+git clone https://github.com/tana-alt/Dopa-glow.git
+cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 ```
 
 入れたら新しいターミナルを開こう！！
@@ -32,12 +32,12 @@ cd rainbow-glow && ./install.sh          # Claude Code も: ./install.sh --claud
 
 | 場所 | 内容 |
 |---|---|
-| `~/.local/bin/rainbow-glow` | 本体 |
-| `~/.local/share/rainbow-glow/rainbow-glow.zsh` | zsh のフック |
-| `~/.zshrc` | 上のフックを読み込む数行（`# >>> rainbow-glow >>>` で囲まれた部分） |
+| `~/.local/bin/dopa-glow` | 本体 |
+| `~/.local/share/dopa-glow/dopa-glow.zsh` | zsh のフック |
+| `~/.zshrc` | 上のフックを読み込む数行（`# >>> dopa-glow >>>` で囲まれた部分） |
 | `~/.claude/settings.json` | `--claude` のときだけ。`PostToolUse` / `PostToolUseFailure` に Bash 用のフックを追加します |
 
-インストール先は `RAINBOW_GLOW_PREFIX` で変えられます（既定は `~/.local`）。
+インストール先は `DOPA_GLOW_PREFIX` で変えられます（既定は `~/.local`）。
 
 ## 
 
@@ -63,8 +63,8 @@ cd rainbow-glow && ./install.sh          # Claude Code も: ./install.sh --claud
 コマンド:
 
 ```sh
-rainbow-glow status   # 連続数と状態を表示
-rainbow-glow off      # 今の光を止める
+dopa-glow status   # 連続数と状態を表示
+dopa-glow off      # 今の光を止める
 ```
 
 ## 対応環境と制約
@@ -75,7 +75,7 @@ rainbow-glow off      # 今の光を止める
 ## アンインストール
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/tana-alt/rainbow-glow/main/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tana-alt/Dopa-glow/main/uninstall.sh | bash
 ```
 
-本体と zsh のフックを消し、`~/.zshrc` と `~/.claude/settings.json` から rainbow-glow の部分だけを取り除く。
+本体と zsh のフックを消し、`~/.zshrc` と `~/.claude/settings.json` から dopa-glow の部分だけを取り除く。
