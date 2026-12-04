@@ -58,7 +58,7 @@ cd Dopa-glow && ./install.sh          # Claude Code も: ./install.sh --claude
 
 ```sh
 # ~/.config/dopa-glow/config
-DOPA_GLOW_TARGET=bg //背景を光らせる設定
+DOPA_GLOW_TARGET=bg  # 背景を光らせる設定
 ```
 
 | 変数 | 既定値 | 意味 |
@@ -80,8 +80,8 @@ dopa-glow config   # 設定ファイルの場所と、いま効いている設�
 
 ## 対応環境と制約
 
-- macOS でしか使っていないのでWindowsとLinuxの人は多分無理です。
-- 様々なエラーがあると思うのでダメだったらアンインストールしてください。
+- macOS・Linux ともに、本体は `/bin/zsh` を使います。通常のコマンドで自動的に光るのは、フックを読み込んだ対話 zsh です。bash や fish を開いている場合は `zsh` を起動してください。
+- Windowsは動かないかも。
 
 ## アンインストール
 

@@ -279,6 +279,8 @@ ripple_frames() {
 
 ripple() {
   local oy=$1 ox=$2 rows=$3 cols=$4 fd frame
+  # 1 行・1 列のペインでは角を走査するステップが 0 になるため波紋を省略する。
+  (( rows >= 2 && cols >= 2 )) || return 0
   read_streak
   # フレーム数が少ないほど速く広がる: 14 → 連続成功で最少 6
   local frames=$(( 14 - REPLY )); (( frames < 6 )) && frames=6
